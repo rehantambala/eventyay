@@ -145,6 +145,13 @@ function saveFormData() {
         formData[name] = getFieldValue(form, name);
     });
 
+    // FormData also omits multi-selects with no selected option.
+    form.querySelectorAll('select[multiple][name]').forEach((select) => {
+        if (select.name && select.name !== 'csrfmiddlewaretoken' && select.name !== 'action') {
+            formData[select.name] = getFieldValue(form, select.name);
+        }
+    });
+
     try {
         sessionStorage.setItem(getStorageKey(), JSON.stringify(formData));
     } catch (e) {

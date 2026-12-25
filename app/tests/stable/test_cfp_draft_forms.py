@@ -615,3 +615,86 @@ assert.strictEqual(afterSelect[1].checked, false);
 assert.strictEqual(afterSelect[2].checked, true);
 """
     subprocess.run([node, '-e', node_script, str(js_path)], check=True, capture_output=True, text=True)
+
+
+def test_cfp_autosave_preserves_cleared_and_selected_multiselects():
+    node = shutil.which('node')
+    assert node is not None, 'Node.js is required to test formAutoSave.js'
+    js_path = Path(__file__).resolve().parents[2] / 'eventyay' / 'static' / 'cfp' / 'js' / 'formAutoSave.js'
+    node_script = r"""
+const assert = require('assert');
+const fs = require('fs');
+const vm = require('vm');
+
+const source = fs.readFileSync(process.argv[1], 'utf8');
+const store = new Map();
+
+function runPage(initialSelectedValues, newSelectedValues) {
+    const select = {
+        type: 'select-multiple',
+        tagName: 'SELECT',
+        name: 'question_1',
+        multiple: true,
+        length: 3,
+        options: ['a', 'b', 'c'].map((value) => ({ value, selected: initialSelectedValues.includes(value) })),
+    };
+    const form = {
+        elements: { question_1: select },
+        querySelectorAll(selector) {
+            if (selector === 'select[multiple][name]') return [select];
+            return [];
+        },
+        addEventListener: () => {},
+    };
+    const windowListeners = {};
+    class FakeFormData {
+        entries() {
+            const out = [];
+            for (const option of select.options) {
+                if (option.selected) out.push([select.name, option.value]);
+            }
+            return out[Symbol.iterator]();
+        }
+    }
+    const context = {
+        FormData: FakeFormData,
+        console,
+        setTimeout,
+        clearTimeout,
+        sessionStorage: {
+            getItem: (k) => (store.has(k) ? store.get(k) : null),
+            setItem: (k, v) => store.set(k, String(v)),
+            removeItem: (k) => store.delete(k),
+        },
+        window: {
+            location: { pathname: '/orga/event/submit/tmp1/questions/' },
+            addEventListener: (type, cb) => { windowListeners[type] = cb; },
+        },
+        document: {
+            readyState: 'complete',
+            getElementById: (id) => (id === 'cfp-submission-form' ? form : null),
+            querySelector: () => null,
+            addEventListener: () => {},
+        },
+    };
+    vm.runInNewContext(source, context);
+    if (newSelectedValues) {
+        select.options.forEach((option) => { option.selected = newSelectedValues.includes(option.value); });
+        windowListeners.beforeunload();
+    }
+    return select.options.filter((option) => option.selected).map((option) => option.value);
+}
+
+store.clear();
+runPage(['a', 'b'], []);
+assert.deepStrictEqual(runPage(['a', 'b']), [], 'cleared multi-select must stay empty');
+
+store.clear();
+runPage(['a', 'b'], ['c']);
+assert.deepStrictEqual(runPage(['a', 'b']), ['c'], 'single selection must be restored');
+
+store.clear();
+runPage(['a'], ['b', 'c']);
+assert.deepStrictEqual(runPage(['a']), ['b', 'c'], 'several selections must be restored');
+"""
+    subprocess.run([node, '-e', node_script, str(js_path)], check=True, capture_output=True, text=True)
