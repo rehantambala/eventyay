@@ -229,6 +229,11 @@ function restoreFormData() {
                 Array.from(element.options).forEach((option) => {
                     option.selected = values.includes(option.value);
                 });
+                // Choices.js does not notice changes to the native select.
+                if (element.choices) {
+                    element.choices.removeActiveItems();
+                    element.choices.setChoiceByValue(values);
+                }
             } else {
                 element.value = value;
             }

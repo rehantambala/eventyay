@@ -629,7 +629,7 @@ const vm = require('vm');
 const source = fs.readFileSync(process.argv[1], 'utf8');
 const store = new Map();
 
-function runPage(initialSelectedValues, newSelectedValues) {
+function runPage(initialSelectedValues, newSelectedValues, withChoices = true) {
     const select = {
         type: 'select-multiple',
         tagName: 'SELECT',
@@ -638,6 +638,20 @@ function runPage(initialSelectedValues, newSelectedValues) {
         length: 3,
         options: ['a', 'b', 'c'].map((value) => ({ value, selected: initialSelectedValues.includes(value) })),
     };
+    if (withChoices) {
+        // Like Choices.js: visible items are read once from the native select, then only change through the API.
+        select.choices = {
+            visibleValues: [...initialSelectedValues],
+            removeActiveItems() {
+                this.visibleValues = [];
+            },
+            setChoiceByValue(values) {
+                values.forEach((value) => {
+                    if (!this.visibleValues.includes(value)) this.visibleValues.push(value);
+                });
+            },
+        };
+    }
     const form = {
         elements: { question_1: select },
         querySelectorAll(selector) {
@@ -682,19 +696,23 @@ function runPage(initialSelectedValues, newSelectedValues) {
         select.options.forEach((option) => { option.selected = newSelectedValues.includes(option.value); });
         windowListeners.beforeunload();
     }
-    return select.options.filter((option) => option.selected).map((option) => option.value);
+    return {
+        selected: select.options.filter((option) => option.selected).map((option) => option.value),
+        visible: select.choices ? Array.from(select.choices.visibleValues) : null,
+    };
 }
 
-store.clear();
-runPage(['a', 'b'], []);
-assert.deepStrictEqual(runPage(['a', 'b']), [], 'cleared multi-select must stay empty');
+for (const withChoices of [true, false]) {
+    const reload = (initial, changed) => {
+        store.clear();
+        runPage(initial, changed, withChoices);
+        return runPage(initial, null, withChoices);
+    };
+    const expected = (values) => ({ selected: values, visible: withChoices ? values : null });
 
-store.clear();
-runPage(['a', 'b'], ['c']);
-assert.deepStrictEqual(runPage(['a', 'b']), ['c'], 'single selection must be restored');
-
-store.clear();
-runPage(['a'], ['b', 'c']);
-assert.deepStrictEqual(runPage(['a']), ['b', 'c'], 'several selections must be restored');
+    assert.deepStrictEqual(reload(['a', 'b'], []), expected([]), 'cleared multi-select must stay empty');
+    assert.deepStrictEqual(reload(['a', 'b'], ['c']), expected(['c']), 'single selection must be restored');
+    assert.deepStrictEqual(reload(['a'], ['b', 'c']), expected(['b', 'c']), 'several selections must be restored');
+}
 """
     subprocess.run([node, '-e', node_script, str(js_path)], check=True, capture_output=True, text=True)
